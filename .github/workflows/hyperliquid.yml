@@ -1,0 +1,68 @@
+name: Scan Hyperliquid whales
+
+on:
+  schedule:
+    # Fallback only: GitHub's schedule lags hours at short intervals. The
+    # Vercel trigger (main.trigger_poll) dispatches this every 10 minutes.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      min_notional:
+        description: "Alert threshold in $ (default 20000000)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hyperliquid
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # A dispatched run that waited behind `concurrency` still carries the
+      # commit it was started on; check out master's tip instead, or it runs
+      # on a stale DB and resends alerts the previous run already sent.
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: Scan Hyperliquid and alert
+        working-directory: backend/hyperliquid
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          HL_MIN_NOTIONAL: ${{ inputs.min_notional || vars.HL_MIN_NOTIONAL }}
+        run: python scan_whales.py
+
+      - name: Commit updated database
+        # Only the state row changes, and only when a big position opens or
+        # closes, so most runs commit nothing.
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          DB=backend/data/congress_trades.db
+          for attempt in 1 2 3 4 5; do
+            git add $DB
+            git diff --cached --quiet && { echo "No changes to commit"; exit 0; }
+            git commit -q -m "chore: refresh hyperliquid whales [skip ci]"
+            if git pull --rebase -q && git push -q; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            cp $DB /tmp/ours.db
+            git fetch -q origin master
+            git reset -q --hard origin/master
+            python backend/tools/merge_tables.py /tmp/ours.db $DB "telegram_state:key LIKE 'hyperliquid%'"
+            sleep $((attempt * 5))
+          done
+          exit 1
