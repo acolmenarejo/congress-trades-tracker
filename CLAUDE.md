@@ -287,6 +287,17 @@ y revisión general de mejoras de frontend.
 - `tools/compact_db.py` (en `rankings.yml`): `price_cache` es WITHOUT ROWID y
   se hace VACUUM si sobra > 10%. La DB bajó de 51 a 37 MB; avisa pasados 80 MB
   (GitHub rechaza ficheros de > 100 MB).
+- `app/hyperliquid.py` + `hyperliquid.yml` (2026-12-03, cada 10 min vía el
+  trigger de Vercel, `*/15` de respaldo): Telegram cuando una cartera de
+  Hyperliquid abre una posición perp ≥ 20 M$ (`HL_MIN_NOTIONAL`, variable del
+  repo o input del workflow). No hay endpoint de "todas las posiciones": se
+  escanean las carteras del leaderboard público con ≥ 1 M$ (~2.300,
+  `clearinghouseState` una a una, ~4 min). Estado en `telegram_state`
+  `hyperliquid_positions` (posiciones ≥ 50% del umbral con su tamaño en
+  monedas): avisa si es nueva o crece ≥ 50% en monedas; subir solo por precio
+  no avisa. La primera ejecución solo registra. Máx. 3 carteras por ejecución,
+  un mensaje por cartera. "Casi sin historial" = volumen histórico < 3x la
+  posición. Las etiquetas de X ("insider de Trump") no salen de la API.
 - Columnas nuevas en tablas existentes: añadirlas a `database._ADDED_COLUMNS`
   (SQLite no las crea con `create_all`).
 

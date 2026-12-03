@@ -343,4 +343,11 @@ def trigger_poll(secret: str = Query(...)):
             _dispatch_workflow("polymarket.yml")
         except requests.RequestException:
             pass  # bot-poll already started; the scan catches up next hour
+    # Hyperliquid whales: every 10 minutes (a scan takes ~4 min). Same
+    # two-minute window trick; a double start waits on concurrency.
+    if datetime.utcnow().minute % 10 in (5, 6):
+        try:
+            _dispatch_workflow("hyperliquid.yml")
+        except requests.RequestException:
+            pass
     return {"status": "dispatched"}
